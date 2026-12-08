@@ -1,6 +1,6 @@
 {
-  "name": "Mapa do Degradê sem Marca",
-  "description": "O guia definitivo e kit completo para barbeiros eliminarem marcas no degradê e entregarem cortes limpos e profissionais.",
+  "name": "Mapa do Degrade Sem Marca",
+  "description": "Guia visual para barbeiros entenderem pentes, alturas e transicoes no degrade.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": []
 }

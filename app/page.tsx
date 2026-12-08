@@ -30,10 +30,12 @@ interface BarberImageProps {
   src: string;
   alt: string;
   className?: string;
+  loading?: 'lazy' | 'eager';
+  priority?: boolean;
   type: 'capa' | 'zona-alta' | 'linha-base' | 'suavizacao' | 'pentes' | 'acabamento' | 'checklist' | 'erros' | 'prova' | 'pack';
 }
 
-function BarberImage({ src, alt, className = '', type }: BarberImageProps) {
+function BarberImage({ src, alt, className = '', loading = 'lazy', priority = false, type }: BarberImageProps) {
   const [hasError, setHasError] = useState(false);
 
   if (hasError) {
@@ -210,9 +212,11 @@ function BarberImage({ src, alt, className = '', type }: BarberImageProps) {
       alt={alt}
       width={600}
       height={800}
+      sizes="(max-width: 640px) 85vw, (max-width: 1024px) 50vw, 300px"
       unoptimized
       referrerPolicy="no-referrer"
-      className={`${className} transition-all duration-300`}
+      {...(priority ? { priority: true } : { loading })}
+      className={`${className} transition-opacity duration-150`}
       onError={() => setHasError(true)}
     />
   );
@@ -320,7 +324,7 @@ export default function SalesPage() {
 
   // Top-right notification toasts
   const [notificationIndex, setNotificationIndex] = useState(0);
-  const [showNotification, setShowNotification] = useState(true);
+  const [showNotification, setShowNotification] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -345,9 +349,8 @@ export default function SalesPage() {
       timerId = setTimeout(showNextNotification, hiddenDuration);
     };
 
-    // Start cycle: stays visible for 5-7 seconds initially
-    const initialVisibleDuration = 5000 + Math.random() * 2000;
-    timerId = setTimeout(hideNotification, initialVisibleDuration);
+    // Start the social proof cycle only after the hero has had time to breathe.
+    timerId = setTimeout(showNextNotification, 15000);
 
     return () => {
       active = false;
@@ -358,6 +361,7 @@ export default function SalesPage() {
   // Carousel active states
   const [activeCarouselIndex, setActiveCarouselIndex] = useState(0);
   const carouselTrackRef = useRef<HTMLDivElement>(null);
+  const carouselTouchStartRef = useRef({ x: 0, y: 0, handled: false });
 
   // Lightbox overlay states
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
@@ -410,23 +414,92 @@ export default function SalesPage() {
 
     return (e: React.MouseEvent<HTMLAnchorElement>) => {
       const currentUrl = type === 'completo' ? checkoutUrl : type === 'basico' ? checkoutUrlBasico : checkoutUrlDesconto;
+      const nativeEvent = e.nativeEvent as MouseEvent & { flagged?: boolean };
+      if (nativeEvent.flagged === true || nativeEvent.isTrusted === false) return;
+
       if (currentUrl.includes('seu-checkout-aqui') || currentUrl.includes('seu-checkout-basico') || currentUrl.includes('seu-checkout-desconto')) {
         e.preventDefault();
         setTempCheckoutUrl(checkoutUrl);
         setTempCheckoutUrlBasico(checkoutUrlBasico);
         setTempCheckoutUrlDesconto(checkoutUrlDesconto);
         setIsEditingCheckout(true);
+        return;
       }
+
     };
   };
 
   const carouselItems = [
-    { id: 0, title: 'Capa do Guia', src: '/assets/guia-capa.webp', thumb: '/assets/guia-capa-thumb.webp', type: 'capa' as const, desc: 'Método M.A.P.A.' },
-    { id: 1, title: 'Zona Alta', src: '/assets/zona-alta.webp', thumb: '/assets/zona-alta-thumb.webp', type: 'zona-alta' as const, desc: 'Onde o peso acumula' },
-    { id: 2, title: 'Linha Base', src: '/assets/linha-base.webp', thumb: '/assets/linha-base-thumb.webp', type: 'linha-base' as const, desc: 'O limite inicial' },
-    { id: 3, title: 'Suavização', src: '/assets/suavizacao.webp', thumb: '/assets/suavizacao-thumb.webp', type: 'suavizacao' as const, desc: 'Como suavizar sem subir' },
-    { id: 4, title: 'Tabela dos Pentes', src: '/assets/bonus-pentes.webp', thumb: '/assets/bonus-pentes-thumb.webp', type: 'pentes' as const, desc: 'Consulta prática de alturas' }
+    { id: 0, title: 'Imagem 1', src: '/image/ta-duvidando/image01.webp', thumb: '/image/ta-duvidando/image01.webp', type: 'capa' as const, desc: '' },
+    { id: 1, title: 'Imagem 2', src: '/image/ta-duvidando/image02.webp', thumb: '/image/ta-duvidando/image02.webp', type: 'zona-alta' as const, desc: '' },
+    { id: 2, title: 'Imagem 3', src: '/image/ta-duvidando/image03.webp', thumb: '/image/ta-duvidando/image03.webp', type: 'linha-base' as const, desc: '' },
+    { id: 3, title: 'Imagem 4', src: '/image/ta-duvidando/image04.webp', thumb: '/image/ta-duvidando/image04.webp', type: 'suavizacao' as const, desc: '' },
+    { id: 4, title: 'Imagem 5', src: '/image/ta-duvidando/image05.webp', thumb: '/image/ta-duvidando/image05.webp', type: 'pentes' as const, desc: '' },
+    { id: 5, title: 'Imagem 6', src: '/image/ta-duvidando/image06.webp', thumb: '/image/ta-duvidando/image06.webp', type: 'acabamento' as const, desc: '' }
   ];
+
+  const centerTrackItem = (
+    trackRef: React.RefObject<HTMLDivElement | null>,
+    index: number,
+    behavior: ScrollBehavior = 'smooth',
+  ) => {
+    const track = trackRef.current;
+    const targetCard = track?.children[index] as HTMLElement | undefined;
+    if (!track || !targetCard) return;
+
+    track.scrollTo({
+      left: targetCard.offsetLeft - (track.clientWidth - targetCard.offsetWidth) / 2,
+      behavior,
+    });
+  };
+
+  const getWrappedIndex = (index: number, length: number) => {
+    if (length <= 0) return 0;
+    return (index + length) % length;
+  };
+
+  const moveCarouselTo = (
+    trackRef: React.RefObject<HTMLDivElement | null>,
+    nextIndex: number,
+    length: number,
+    setIndex: React.Dispatch<React.SetStateAction<number>>,
+  ) => {
+    const wrappedIndex = getWrappedIndex(nextIndex, length);
+    setIndex(wrappedIndex);
+    window.requestAnimationFrame(() => centerTrackItem(trackRef, wrappedIndex, 'smooth'));
+  };
+
+  const handleSwipeStart = (
+    touch: Touch,
+    startRef: React.MutableRefObject<{ x: number; y: number; handled: boolean }>,
+  ) => {
+    startRef.current = { x: touch.clientX, y: touch.clientY, handled: false };
+  };
+
+  const maybeHandleSwipe = (
+    touch: Touch,
+    startRef: React.MutableRefObject<{ x: number; y: number; handled: boolean }>,
+    activeIndex: number,
+    length: number,
+    setIndex: React.Dispatch<React.SetStateAction<number>>,
+    trackRef: React.RefObject<HTMLDivElement | null>,
+  ) => {
+    if (startRef.current.handled) return;
+
+    const deltaX = touch.clientX - startRef.current.x;
+    const deltaY = touch.clientY - startRef.current.y;
+
+    if (Math.abs(deltaX) < 34 || Math.abs(deltaX) < Math.abs(deltaY) * 1.25) return;
+
+    startRef.current.handled = true;
+
+    moveCarouselTo(
+      trackRef,
+      activeIndex + (deltaX < 0 ? 1 : -1),
+      length,
+      setIndex,
+    );
+  };
 
   const handleCarouselScroll = () => {
     const track = carouselTrackRef.current;
@@ -449,25 +522,25 @@ export default function SalesPage() {
   };
 
   const scrollCarousel = (direction: 'prev' | 'next') => {
-    const track = carouselTrackRef.current;
-    if (!track) return;
-    const scrollStep = track.children[0] ? (track.children[0] as HTMLElement).getBoundingClientRect().width + 13 : 240;
-    track.scrollBy({
-      left: direction === 'prev' ? -scrollStep : scrollStep,
-      behavior: 'smooth'
-    });
+    moveCarouselTo(
+      carouselTrackRef,
+      activeCarouselIndex + (direction === 'next' ? 1 : -1),
+      carouselItems.length,
+      setActiveCarouselIndex,
+    );
   };
 
   // Proof Carousel States
   const [activeProofIndex, setActiveProofIndex] = useState(0);
   const proofTrackRef = useRef<HTMLDivElement>(null);
+  const proofTouchStartRef = useRef({ x: 0, y: 0, handled: false });
 
   const proofItems = [
-    { id: 0, src: '/assets/prova-01.webp', alt: 'Relato de barbeiro sobre a lógica do método M.A.P.A.' },
-    { id: 1, src: '/assets/prova-02.webp', alt: 'Relato de barbeiro sobre referências de low, mid e high fade' },
-    { id: 2, src: '/assets/prova-03.webp', alt: 'Relato de barbeiro sobre a lógica dos pentes' },
-    { id: 3, src: '/assets/prova-04.webp', alt: 'Comentários de clientes sobre o material' },
-    { id: 4, src: '/assets/prova-05.webp', alt: 'Relato em barbearia sobre ajuste da sequência de pentes' }
+    { id: 0, src: '/image/prova-social/ps01.webp', alt: 'Relato de barbeiro sobre a lógica do método M.A.P.A.' },
+    { id: 1, src: '/image/prova-social/ps02.webp', alt: 'Relato de barbeiro sobre referências de low, mid e high fade' },
+    { id: 2, src: '/image/prova-social/ps03.webp', alt: 'Relato de barbeiro sobre a lógica dos pentes' },
+    { id: 3, src: '/image/prova-social/ps04.webp', alt: 'Comentários de clientes sobre o material' },
+    { id: 4, src: '/image/prova-social/ps05.webp', alt: 'Relato em barbearia sobre ajuste da sequência de pentes' }
   ];
 
   const handleProofScroll = () => {
@@ -491,18 +564,18 @@ export default function SalesPage() {
   };
 
   const scrollProofCarousel = (direction: 'prev' | 'next') => {
-    const track = proofTrackRef.current;
-    if (!track) return;
-    const scrollStep = track.children[0] ? (track.children[0] as HTMLElement).getBoundingClientRect().width + 16 : 240;
-    track.scrollBy({
-      left: direction === 'prev' ? -scrollStep : scrollStep,
-      behavior: 'smooth'
-    });
+    moveCarouselTo(
+      proofTrackRef,
+      activeProofIndex + (direction === 'next' ? 1 : -1),
+      proofItems.length,
+      setActiveProofIndex,
+    );
   };
 
   // Product Bundle Carousel States
   const [activeProductIndex, setActiveProductIndex] = useState(0);
   const productTrackRef = useRef<HTMLDivElement>(null);
+  const productTouchStartRef = useRef({ x: 0, y: 0, handled: false });
 
   const productItems = [
     {
@@ -510,7 +583,7 @@ export default function SalesPage() {
       number: '01',
       title: 'Mapa do Degradê Sem Marca',
       desc: 'Guia completo para entender o degradê sem marca do início ao fim.',
-      src: '/assets/guia-capa.webp',
+      src: '/image/tudo-que-recebe/mapa-degrade-sem-marca.webp',
       type: 'capa' as const,
       included: false
     },
@@ -519,7 +592,7 @@ export default function SalesPage() {
       number: '02',
       title: 'Tabela dos Pentes e Alturas',
       desc: 'Guia visual dos pentes, alturas e ordem correta das transições.',
-      src: '/assets/pentes-capa.webp',
+      src: '/image/tudo-que-recebe/bonus-01-pentes-alturas.webp',
       type: 'pentes' as const,
       included: true
     },
@@ -528,7 +601,7 @@ export default function SalesPage() {
       number: '03',
       title: 'Checklist do Corte Sem Marca',
       desc: 'Checklist completo para rever cada etapa e não esquecer nenhum detalhe.',
-      src: '/assets/checklist-capa.webp',
+      src: '/image/tudo-que-recebe/bonus-02-checklist.webp',
       type: 'checklist' as const,
       included: true
     },
@@ -537,7 +610,7 @@ export default function SalesPage() {
       number: '04',
       title: 'Guia dos 7 Erros que Estragam o Degradê',
       desc: 'Aprenda o que evitar em um degradê limpo e como corrigir cada erro.',
-      src: '/assets/erros-capa.webp',
+      src: '/image/tudo-que-recebe/bonus-03-erros.webp',
       type: 'erros' as const,
       included: true
     },
@@ -546,7 +619,7 @@ export default function SalesPage() {
       number: '05',
       title: 'Pack de Referências Essenciais de Fade',
       desc: 'Coleção de referências visuais para inspirar e escolher o estilo certo.',
-      src: '/assets/pack-capa.webp',
+      src: '/image/tudo-que-recebe/bonus-04-referencias.webp',
       type: 'pack' as const,
       included: true
     },
@@ -555,7 +628,7 @@ export default function SalesPage() {
       number: '06',
       title: 'Mini Guia de Acabamento Profissional',
       desc: 'Acabamentos, marcações e dicas práticas para entregar resultados impecáveis.',
-      src: '/assets/acabamento-capa.webp',
+      src: '/image/tudo-que-recebe/bonus-05-acabamento.webp',
       type: 'acabamento' as const,
       included: true
     }
@@ -582,13 +655,12 @@ export default function SalesPage() {
   };
 
   const scrollProductCarousel = (direction: 'prev' | 'next') => {
-    const track = productTrackRef.current;
-    if (!track) return;
-    const scrollStep = track.children[0] ? (track.children[0] as HTMLElement).getBoundingClientRect().width + 16 : 240;
-    track.scrollBy({
-      left: direction === 'prev' ? -scrollStep : scrollStep,
-      behavior: 'smooth'
-    });
+    moveCarouselTo(
+      productTrackRef,
+      activeProductIndex + (direction === 'next' ? 1 : -1),
+      productItems.length,
+      setActiveProductIndex,
+    );
   };
 
   const openLightbox = (src: string, alt: string, type: BarberImageProps['type']) => {
@@ -610,6 +682,178 @@ export default function SalesPage() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
+  // Scrollend listeners para dots dos carrosséis (mais confiável no mobile)
+  useEffect(() => {
+    const track = carouselTrackRef.current;
+    if (!track) return;
+    const handler = () => handleCarouselScroll();
+    track.addEventListener('scrollend', handler);
+    return () => {
+      track.removeEventListener('scrollend', handler);
+    };
+  });
+
+  useEffect(() => {
+    const track = proofTrackRef.current;
+    if (!track) return;
+    const handler = () => handleProofScroll();
+    track.addEventListener('scrollend', handler);
+    return () => {
+      track.removeEventListener('scrollend', handler);
+    };
+  });
+
+  useEffect(() => {
+    const track = productTrackRef.current;
+    if (!track) return;
+    const handler = () => handleProductScroll();
+    track.addEventListener('scrollend', handler);
+    return () => {
+      track.removeEventListener('scrollend', handler);
+    };
+  });
+
+  useEffect(() => {
+    const bindings = [
+      {
+        trackRef: carouselTrackRef,
+        startRef: carouselTouchStartRef,
+        activeIndex: activeCarouselIndex,
+        length: carouselItems.length,
+        setIndex: setActiveCarouselIndex,
+      },
+      {
+        trackRef: proofTrackRef,
+        startRef: proofTouchStartRef,
+        activeIndex: activeProofIndex,
+        length: proofItems.length,
+        setIndex: setActiveProofIndex,
+      },
+      {
+        trackRef: productTrackRef,
+        startRef: productTouchStartRef,
+        activeIndex: activeProductIndex,
+        length: productItems.length,
+        setIndex: setActiveProductIndex,
+      },
+    ];
+
+    const cleanups = bindings.flatMap(({ trackRef, startRef, activeIndex, length, setIndex }) => {
+      const track = trackRef.current;
+      if (!track) return [];
+
+      const onTouchStart = (event: TouchEvent) => {
+        const touch = event.touches[0];
+        if (touch) handleSwipeStart(touch, startRef);
+      };
+
+      const onTouchEnd = (event: TouchEvent) => {
+        const touch = event.changedTouches[0];
+        if (touch) maybeHandleSwipe(touch, startRef, activeIndex, length, setIndex, trackRef);
+      };
+
+      const onTouchMove = (event: TouchEvent) => {
+        const touch = event.touches[0];
+        if (touch) maybeHandleSwipe(touch, startRef, activeIndex, length, setIndex, trackRef);
+      };
+
+      track.addEventListener('touchstart', onTouchStart, { passive: true });
+      track.addEventListener('touchmove', onTouchMove, { passive: true });
+      track.addEventListener('touchend', onTouchEnd, { passive: true });
+
+      return [
+        () => {
+          track.removeEventListener('touchstart', onTouchStart);
+          track.removeEventListener('touchmove', onTouchMove);
+          track.removeEventListener('touchend', onTouchEnd);
+        },
+      ];
+    });
+
+    return () => {
+      cleanups.forEach((cleanup) => cleanup());
+    };
+  }, [activeCarouselIndex, activeProofIndex, activeProductIndex, carouselItems.length, proofItems.length, productItems.length]);
+
+  useEffect(() => {
+    const priorityPreloadImages = [
+      '/image/hero/hero.webp',
+      '/image/o-problema/problema.webp',
+      '/image/a-solucao-e-clareza/img0.webp',
+      '/image/a-solucao-e-clareza/img1.webp',
+      '/image/a-solucao-e-clareza/img2.webp',
+      '/image/a-solucao-e-clareza/img3.webp',
+      '/image/a-solucao-e-clareza/img4.webp',
+      '/image/popup-upgrade-mockup/plano-completo.webp',
+      '/image/mockup-planos/plano-basico.webp',
+      '/image/mockup-planos/plano-completo.webp',
+      carouselItems[0]?.src,
+      carouselItems[1]?.src,
+      proofItems[0]?.src,
+      proofItems[1]?.src,
+      proofItems[2]?.src,
+      proofItems[3]?.src,
+      proofItems[4]?.src,
+      productItems[0]?.src,
+      productItems[1]?.src,
+    ].filter(Boolean) as string[];
+
+    const deferredPreloadImages = [
+      ...carouselItems.slice(2).map((item) => item.src),
+      ...productItems.slice(2).map((item) => item.src),
+    ].filter((src) => !priorityPreloadImages.includes(src));
+
+    const preloadImage = (src: string) => {
+      const image = new window.Image();
+      image.decoding = 'async';
+      image.src = src;
+    };
+
+    const timeoutIds: number[] = [];
+
+    const runPreload = () => {
+      priorityPreloadImages.forEach(preloadImage);
+
+      for (let index = 0; index < deferredPreloadImages.length; index += 3) {
+        const chunk = deferredPreloadImages.slice(index, index + 3);
+        timeoutIds.push(
+          window.setTimeout(() => {
+            chunk.forEach(preloadImage);
+          }, 500 + index * 140),
+        );
+      }
+    };
+
+    const idleWindow = window as Window & typeof globalThis & {
+      requestIdleCallback?: (callback: IdleRequestCallback, options?: IdleRequestOptions) => number;
+      cancelIdleCallback?: (handle: number) => void;
+    };
+
+    if (idleWindow.requestIdleCallback && idleWindow.cancelIdleCallback) {
+      const callbackId = idleWindow.requestIdleCallback(runPreload, { timeout: 700 });
+      return () => {
+        idleWindow.cancelIdleCallback?.(callbackId);
+        timeoutIds.forEach((timeoutId) => window.clearTimeout(timeoutId));
+      };
+    }
+
+    const timeoutId = window.setTimeout(runPreload, 450);
+    return () => {
+      window.clearTimeout(timeoutId);
+      timeoutIds.forEach((deferredTimeoutId) => window.clearTimeout(deferredTimeoutId));
+    };
+  }, []);
+
+  useEffect(() => {
+    const timeoutId = window.setTimeout(() => {
+      centerTrackItem(carouselTrackRef, activeCarouselIndex, 'auto');
+      centerTrackItem(proofTrackRef, activeProofIndex, 'auto');
+      centerTrackItem(productTrackRef, activeProductIndex, 'auto');
+    }, 80);
+
+    return () => window.clearTimeout(timeoutId);
   }, []);
 
   return (
@@ -670,12 +914,11 @@ export default function SalesPage() {
         <section className="hero pt-10 pb-6 sm:pt-16 sm:pb-10" id="inicio">
           <div className="container max-w-4xl mx-auto px-4 flex flex-col items-center text-center">
             <motion.div 
-              initial={{ opacity: 0, y: 20 }}
+              initial={false}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.6 }}
               className="flex flex-col items-center"
             >
-              <div className="eyebrow mb-6">
+              <div className="eyebrow mb-6" style={{fontSize: '0.6rem', whiteSpace: 'nowrap', padding: '7px 12px'}}>
                 <span>✓</span> O GUIA DEFINITIVO PARA BARBEIROS INICIANTES E INTERMEDIÁRIOS
               </div>
               <h1 className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-black tracking-tight uppercase leading-none text-white max-w-3xl mx-auto mb-4">
@@ -691,41 +934,29 @@ export default function SalesPage() {
 
             {/* MOCKUP (SUBIDO PARA ABAIXO DA SUBHEADLINE) */}
             <motion.div 
-              initial={{ opacity: 0, scale: 0.96 }}
+              initial={false}
               animate={{ opacity: 1, scale: 1 }}
-              transition={{ duration: 0.6, delay: 0.15 }}
-              className="relative w-full max-w-md mx-auto h-[260px] sm:h-[360px] md:h-[400px] my-4 flex justify-center items-center select-none"
+              className="relative w-full max-w-xs mx-auto my-6 flex justify-center items-center select-none"
               aria-label="Mockup do guia Degradê sem Marca"
             >
-              {/* Background Halo */}
-              <div className="absolute w-[200px] sm:w-[320px] h-[200px] sm:h-[320px] rounded-full bg-gradient-to-tr from-[#d6a84c]/15 to-transparent blur-3xl -z-10" />
-              
-              {/* Back Mockup Page 11 */}
-              <div 
-                className="absolute w-[44%] left-[10%] top-[8%] bg-[#0a0a0a] rounded-lg shadow-[0_20px_50px_rgba(0,0,0,0.8)] border border-white/10 overflow-hidden transform -rotate-6 hover:-rotate-2 hover:scale-105 transition-all duration-300 cursor-pointer z-10"
-                onClick={() => openLightbox('/assets/zona-alta.webp', 'Zona alta: onde o peso acumula', 'zona-alta')}
-              >
-                <div className="relative aspect-[1/1.42] w-full">
-                  <BarberImage src="/assets/zona-alta.webp" alt="Página Zona alta: onde o peso acumula" type="zona-alta" className="w-full h-full object-cover" />
-                </div>
-              </div>
-
-              {/* Front Mockup Capa */}
-              <div 
-                className="absolute w-[52%] right-[8%] top-[3%] bg-[#0a0a0a] rounded-lg shadow-[0_30px_60px_rgba(0,0,0,0.9)] border border-[#d6a84c]/30 overflow-hidden transform rotate-3 hover:rotate-1 hover:scale-105 transition-all duration-300 cursor-pointer z-20"
-                onClick={() => openLightbox('/assets/guia-capa.webp', 'Capa do guia Degradê sem Marca', 'capa')}
-              >
-                <div className="relative aspect-[1/1.42] w-full">
-                  <BarberImage src="/assets/guia-capa.webp" alt="Capa do guia Degradê sem Marca" type="capa" className="w-full h-full object-cover" />
-                </div>
+              <div className="w-full rounded-xl overflow-hidden shadow-[0_30px_60px_rgba(0,0,0,0.85)] border border-[#d6a84c]/30">
+                <Image
+                  src="/image/hero/hero.webp"
+                  alt="Mockup do guia Degradê sem Marca"
+                  width={600}
+                  height={800}
+                  sizes="(max-width: 640px) 320px, 360px"
+                  className="w-full h-auto object-cover"
+                  priority
+                  unoptimized
+                />
               </div>
             </motion.div>
 
             {/* BULLETS ABAIXO DO MOCKUP */}
             <motion.div 
-              initial={{ opacity: 0, y: 15 }}
+              initial={false}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.5, delay: 0.25 }}
               className="w-full max-w-lg mx-auto bg-[#0a0a0a]/80 border border-[#d6a84c]/20 rounded-xl p-5 sm:p-6 shadow-xl backdrop-blur-md mt-6"
             >
               <ul className="flex flex-col gap-3.5 text-left">
@@ -747,13 +978,11 @@ export default function SalesPage() {
         </section>
 
         {/* PROBLEM SECTION */}
-        <section className="section section--tight">
+        <section className="section section--tight" id="marca-nao-aparece">
           <div className="container">
             <motion.div 
-              initial={{ opacity: 0, y: 30 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true }}
-              transition={{ duration: 0.6 }}
+              initial={false}
+              animate={{ opacity: 1, y: 0 }}
               className="problem"
             >
               <div className="problem__image relative" role="img" aria-label="Exemplo de excesso de peso na zona alta">
@@ -772,7 +1001,7 @@ export default function SalesPage() {
         </section>
 
         {/* SOLUTION PREVIEW */}
-        <section className="section section--tight">
+        <section className="section section--tight" id="material-por-dentro">
           <div className="container panel">
             <div className="section-heading">
               <h2 className="text-white">A SOLUÇÃO É CLAREZA.</h2>
@@ -782,91 +1011,81 @@ export default function SalesPage() {
             <div className="solution-grid">
               {/* Card 1: ZONA ALTA */}
               <motion.article 
-                initial={{ opacity: 0, y: 20 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={{ duration: 0.5 }}
+                initial={false}
+                animate={{ opacity: 1, y: 0 }}
                 className="solution-card cursor-pointer"
-                onClick={() => openLightbox('/assets/zona-alta.webp', 'Zona alta: onde o peso acumula e o degradê pesa.', 'zona-alta')}
+                onClick={() => openLightbox('/image/a-solucao-e-clareza/img0.webp', 'Zona alta: onde o peso acumula e o degradê pesa.', 'zona-alta')}
               >
                 <div className="solution-card__head">
                   <h3>ZONA ALTA</h3>
                   <p>Onde o peso acumula e o degradê pesa.</p>
                 </div>
                 <div className="rounded-lg overflow-hidden border border-white/10 hover:border-[#d6a84c]/50 transition-all">
-                  <BarberImage src="/assets/zona-alta.webp" alt="Página 11 — Zona alta" type="zona-alta" />
+                  <BarberImage src="/image/a-solucao-e-clareza/img0.webp" alt="Página 11 — Zona alta" type="zona-alta" loading="eager" />
                 </div>
               </motion.article>
 
               {/* Card 2: MARCAÇÃO */}
               <motion.article 
-                initial={{ opacity: 0, y: 20 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={{ duration: 0.5, delay: 0.1 }}
+                initial={false}
+                animate={{ opacity: 1, y: 0 }}
                 className="solution-card cursor-pointer"
-                onClick={() => openLightbox('/assets/linha-base.webp', 'Marcação: o limite inicial que define um degradê limpo.', 'linha-base')}
+                onClick={() => openLightbox('/image/a-solucao-e-clareza/img1.webp', 'Marcação: o limite inicial que define um degradê limpo.', 'linha-base')}
               >
                 <div className="solution-card__head">
                   <h3>MARCAÇÃO</h3>
                   <p>O limite inicial que define um degradê limpo.</p>
                 </div>
                 <div className="rounded-lg overflow-hidden border border-white/10 hover:border-[#d6a84c]/50 transition-all">
-                  <BarberImage src="/assets/linha-base.webp" alt="Página 29 — Linha Base / Marcação" type="linha-base" />
+                  <BarberImage src="/image/a-solucao-e-clareza/img1.webp" alt="Página 29 — Linha Base / Marcação" type="linha-base" loading="eager" />
                 </div>
               </motion.article>
 
               {/* Card 3: ALTURAS */}
               <motion.article 
-                initial={{ opacity: 0, y: 20 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={{ duration: 0.5, delay: 0.2 }}
+                initial={false}
+                animate={{ opacity: 1, y: 0 }}
                 className="solution-card cursor-pointer"
-                onClick={() => openLightbox('/assets/bonus-pentes.webp', 'Alturas: onde cada pente entra e como uma faixa se conecta à outra.', 'pentes')}
+                onClick={() => openLightbox('/image/a-solucao-e-clareza/img2.webp', 'Alturas: onde cada pente entra e como uma faixa se conecta à outra.', 'pentes')}
               >
                 <div className="solution-card__head">
                   <h3>ALTURAS</h3>
                   <p>Onde cada pente entra e como uma faixa se conecta à outra.</p>
                 </div>
                 <div className="rounded-lg overflow-hidden border border-white/10 hover:border-[#d6a84c]/50 transition-all">
-                  <BarberImage src="/assets/bonus-pentes.webp" alt="Tabela dos Pentes e Alturas" type="pentes" />
+                  <BarberImage src="/image/a-solucao-e-clareza/img2.webp" alt="Tabela dos Pentes e Alturas" type="pentes" loading="eager" />
                 </div>
               </motion.article>
 
               {/* Card 4: TRANSIÇÃO */}
               <motion.article 
-                initial={{ opacity: 0, y: 20 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={{ duration: 0.5, delay: 0.3 }}
+                initial={false}
+                animate={{ opacity: 1, y: 0 }}
                 className="solution-card cursor-pointer"
-                onClick={() => openLightbox('/assets/suavizacao.webp', 'Transição: onde as alturas se misturam e a marca começa a desaparecer.', 'suavizacao')}
+                onClick={() => openLightbox('/image/a-solucao-e-clareza/img3.webp', 'Transição: onde as alturas se misturam e a marca começa a desaparecer.', 'suavizacao')}
               >
                 <div className="solution-card__head">
                   <h3>TRANSIÇÃO</h3>
                   <p>Onde as alturas se misturam e a marca começa a desaparecer.</p>
                 </div>
                 <div className="rounded-lg overflow-hidden border border-white/10 hover:border-[#d6a84c]/50 transition-all">
-                  <BarberImage src="/assets/suavizacao.webp" alt="Página 33 — Suavização" type="suavizacao" />
+                  <BarberImage src="/image/a-solucao-e-clareza/img3.webp" alt="Página 33 — Suavização" type="suavizacao" loading="eager" />
                 </div>
               </motion.article>
 
               {/* Card 5: ACABAMENTO */}
               <motion.article 
-                initial={{ opacity: 0, y: 20 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={{ duration: 0.5, delay: 0.4 }}
+                initial={false}
+                animate={{ opacity: 1, y: 0 }}
                 className="solution-card cursor-pointer"
-                onClick={() => openLightbox('/assets/bonus-acabamento.webp', 'Acabamento: os ajustes finais que deixam o corte mais limpo e bem apresentado.', 'acabamento')}
+                onClick={() => openLightbox('/image/a-solucao-e-clareza/img4.webp', 'Acabamento: os ajustes finais que deixam o corte mais limpo e bem apresentado.', 'acabamento')}
               >
                 <div className="solution-card__head">
                   <h3>ACABAMENTO</h3>
                   <p>Os ajustes finais que deixam o corte mais limpo e bem apresentado.</p>
                 </div>
                 <div className="rounded-lg overflow-hidden border border-white/10 hover:border-[#d6a84c]/50 transition-all">
-                  <BarberImage src="/assets/bonus-acabamento.webp" alt="Ajustes e Acabamento Final" type="acabamento" />
+                  <BarberImage src="/image/a-solucao-e-clareza/img4.webp" alt="Ajustes e Acabamento Final" type="acabamento" loading="eager" />
                 </div>
               </motion.article>
             </div>
@@ -897,7 +1116,6 @@ export default function SalesPage() {
                 <a 
                   className="button button--gold block text-center w-full max-w-md py-4 px-6 font-extrabold text-xs sm:text-sm tracking-wider uppercase transition-all duration-200" 
                   href="#oferta"
-                  onClick={handleCheckoutClick}
                 >
                   QUERO FAZER DEGRADÊS MAIS LIMPOS <b className="ml-1">›</b>
                 </a>
@@ -910,7 +1128,7 @@ export default function SalesPage() {
         </section>
 
         {/* VALUE PROPOSITION BENEFITS */}
-        <section className="section section--tight">
+        <section className="section section--tight" id="com-o-mapa-voce-vai">
           <div className="container panel">
             <div className="section-heading section-heading--compact">
               <h2 className="text-white">COM O MAPA DO DEGRADÊ SEM MARCA, VOCÊ VAI...</h2>
@@ -966,16 +1184,15 @@ export default function SalesPage() {
                 className="look-track" 
                 id="lookTrack"
                 ref={carouselTrackRef}
-                onScroll={handleCarouselScroll}
               >
                 {carouselItems.map((item, index) => (
                   <button 
                     key={item.id}
-                    className={`look-card ${activeCarouselIndex === index ? 'is-active scale-[1.02] border-[#d6a84c]' : 'opacity-85 border-white/10'}`} 
+                    className={`look-card ${activeCarouselIndex === index ? 'is-active border-[#d6a84c]' : 'opacity-85 border-white/10'}`} 
                     type="button"
                     onClick={() => openLightbox(item.src, item.title, item.type)}
                   >
-                    <BarberImage src={item.src} alt={item.title} type={item.type} />
+                    <BarberImage src={item.src} alt={item.title} type={item.type} loading={index < 2 ? 'eager' : 'lazy'} />
                   </button>
                 ))}
               </div>
@@ -1000,10 +1217,8 @@ export default function SalesPage() {
                     if (track) {
                       const targetCard = track.children[index] as HTMLElement;
                       if (targetCard) {
-                        track.scrollTo({
-                          left: targetCard.offsetLeft - (track.clientWidth - targetCard.offsetWidth) / 2,
-                          behavior: 'smooth'
-                        });
+                        setActiveCarouselIndex(index);
+                        centerTrackItem(carouselTrackRef, index);
                       }
                     }
                   }}
@@ -1034,17 +1249,16 @@ export default function SalesPage() {
               <div 
                 className="carousel-track proof-track flex gap-4 overflow-x-auto scrollbar-none snap-x snap-mandatory py-2"
                 ref={proofTrackRef}
-                onScroll={handleProofScroll}
               >
                 {proofItems.map((item, index) => (
                   <button 
                     key={item.id}
-                    className={`proof-card flex-shrink-0 w-full sm:w-[calc(50%-8px)] md:w-[calc(33.333%-11px)] snap-center bg-[#0a0a0a] rounded-lg overflow-hidden border transition-all duration-300 shadow-[0_10px_25px_rgba(0,0,0,0.5)] cursor-zoom-in ${activeProofIndex === index ? 'is-active scale-[1.01] border-[#d6a84c]' : 'opacity-80 border-white/10 hover:border-[#d6a84c]/50'}`}
+                      className={`proof-card flex-shrink-0 w-full sm:w-[calc(50%-8px)] md:w-[calc(33.333%-11px)] snap-center bg-[#0a0a0a] rounded-lg overflow-hidden border transition-colors duration-100 shadow-[0_10px_25px_rgba(0,0,0,0.5)] cursor-zoom-in ${activeProofIndex === index ? 'is-active border-[#d6a84c]' : 'opacity-80 border-white/10 hover:border-[#d6a84c]/50'}`}
                     type="button"
                     onClick={() => openLightbox(item.src, item.alt, 'prova')}
                   >
-                    <div className="relative aspect-[1/1.42] w-full">
-                      <BarberImage src={item.src} alt={item.alt} type="prova" className="w-full h-full object-cover" />
+                    <div className="relative w-full">
+                      <BarberImage src={item.src} alt={item.alt} type="prova" className="w-full h-auto object-contain" loading={index < 2 ? 'eager' : 'lazy'} />
                     </div>
                   </button>
                 ))}
@@ -1070,10 +1284,8 @@ export default function SalesPage() {
                     if (track) {
                       const targetCard = track.children[index] as HTMLElement;
                       if (targetCard) {
-                        track.scrollTo({
-                          left: targetCard.offsetLeft - (track.clientWidth - targetCard.offsetWidth) / 2,
-                          behavior: 'smooth'
-                        });
+                        setActiveProofIndex(index);
+                        centerTrackItem(proofTrackRef, index);
                       }
                     }
                   }}
@@ -1087,8 +1299,7 @@ export default function SalesPage() {
         <section className="section section--tight" id="conteudo">
           <div className="container panel">
             <div className="section-heading">
-              <span className="section-tag block text-[#f0c86c] text-[10px] font-bold tracking-widest uppercase mb-1">05 · KIT COMPLETO</span>
-              <h2 className="text-white text-3xl font-extrabold uppercase tracking-tight">VEJA TUDO QUE VOCÊ <strong className="text-[#f0c86c]">VAI RECEBER</strong></h2>
+              <h2 className="text-white text-3xl uppercase tracking-tight">VEJA TUDO QUE VOCÊ <strong className="text-[#f0c86c]">VAI RECEBER</strong></h2>
               <p className="text-[#aaa49a] text-sm mt-1 max-w-xl mx-auto">Um kit completo para você dominar o degradê com clareza, do início ao acabamento.</p>
             </div>
             
@@ -1105,12 +1316,11 @@ export default function SalesPage() {
               <div 
                 className="carousel-track product-track flex gap-4 overflow-x-auto scrollbar-none snap-x snap-mandatory py-2"
                 ref={productTrackRef}
-                onScroll={handleProductScroll}
               >
                 {productItems.map((item, index) => (
                   <article 
                     key={item.id}
-                    className={`product-card flex-shrink-0 w-full sm:w-[calc(50%-8px)] md:w-[calc(33.333%-11px)] snap-center bg-[#0a0a0a] rounded-lg overflow-hidden border transition-all duration-300 shadow-[0_10px_25px_rgba(0,0,0,0.5)] cursor-zoom-in ${activeProductIndex === index ? 'is-active scale-[1.01] border-[#d6a84c]' : 'opacity-85 border-white/10 hover:border-[#d6a84c]/50'}`}
+                    className={`product-card flex-shrink-0 w-full sm:w-[calc(50%-8px)] md:w-[calc(33.333%-11px)] snap-center bg-[#0a0a0a] rounded-lg overflow-hidden border transition-colors duration-100 shadow-[0_10px_25px_rgba(0,0,0,0.5)] cursor-zoom-in ${activeProductIndex === index ? 'is-active border-[#d6a84c]' : 'opacity-85 border-white/10 hover:border-[#d6a84c]/50'}`}
                     onClick={() => openLightbox(item.src, item.title, item.type)}
                   >
                     <span className="number">{item.number}</span>
@@ -1118,7 +1328,7 @@ export default function SalesPage() {
                       <span className="included">INCLUSO NO KIT COMPLETO</span>
                     )}
                     <div className="book rounded-md overflow-hidden bg-white/5 p-1 border border-white/5 mb-3">
-                      <BarberImage src={item.src} alt={item.title} type={item.type} className="w-full h-full object-cover" />
+                      <BarberImage src={item.src} alt={item.title} type={item.type} className="w-full h-full object-cover" loading={index < 2 ? 'eager' : 'lazy'} />
                     </div>
                     <h3>{item.title}</h3>
                     <p>{item.desc}</p>
@@ -1146,10 +1356,8 @@ export default function SalesPage() {
                     if (track) {
                       const targetCard = track.children[index] as HTMLElement;
                       if (targetCard) {
-                        track.scrollTo({
-                          left: targetCard.offsetLeft - (track.clientWidth - targetCard.offsetWidth) / 2,
-                          behavior: 'smooth'
-                        });
+                        setActiveProductIndex(index);
+                        centerTrackItem(productTrackRef, index);
                       }
                     }
                   }}
@@ -1180,14 +1388,19 @@ export default function SalesPage() {
             <div className="flex flex-col gap-14 max-w-5xl mx-auto">
               {/* Card 1: GUIA BÁSICO */}
               <article className="plan-card plan-basic">
-                <div className="basic-visual" aria-label="Mockup branco do guia principal">
-                  <BookMockup 
-                    src="assets/covers/main.webp" 
-                    alt="Capa do guia Degradê sem Marca" 
-                    title="MAPA DO DEGRADÊ" 
-                    subtitle="SEM MARCA" 
-                    className="book-basic" 
-                  />
+                <div className="basic-visual" aria-label="Mockup do guia básico">
+                  <div className="plan-mockup-wrap">
+                    <Image
+                      src="/image/mockup-planos/plano-basico.webp"
+                      alt="Mockup do guia Degradê sem Marca"
+                      width={600}
+                      height={800}
+                      sizes="(max-width: 768px) 90vw, 408px"
+                      className="plan-mockup-img"
+                      priority
+                      unoptimized
+                    />
+                  </div>
                 </div>
                 <div className="plan-content">
                   <h2 className="text-white font-black">GUIA BÁSICO</h2>
@@ -1229,49 +1442,17 @@ export default function SalesPage() {
               {/* Card 2: O KIT COMPLETO */}
               <article className="plan-card plan-complete">
                 <div className="plan-glow" aria-hidden="true"></div>
-                <div className="kit-visual" aria-label="Mockup branco do guia principal e dos cinco bônus">
-                  <BookMockup 
-                    src="assets/covers/main.webp" 
-                    alt="Capa do guia Degradê sem Marca" 
-                    title="MAPA DO DEGRADÊ" 
-                    subtitle="SEM MARCA" 
-                    className="book-large" 
-                  />
-                  <div className="mini-books">
-                    <BookMockup 
-                      src="assets/covers/bonus-pentes.webp" 
-                      alt="Tabela dos Pentes e Alturas" 
-                      title="PENTES" 
-                      subtitle="E ALTURAS" 
-                      className="book-mini b1" 
-                    />
-                    <BookMockup 
-                      src="assets/covers/bonus-checklist.webp" 
-                      alt="Checklist do Corte sem Marca" 
-                      title="CHECKLIST" 
-                      subtitle="DO CORTE" 
-                      className="book-mini b2" 
-                    />
-                    <BookMockup 
-                      src="assets/covers/bonus-erros.webp" 
-                      alt="Guia dos 7 Erros que Estragam o Degradê" 
-                      title="7 ERROS" 
-                      subtitle="PARA EVITAR" 
-                      className="book-mini b3" 
-                    />
-                    <BookMockup 
-                      src="assets/covers/bonus-referencias.webp" 
-                      alt="Pack de Referências de Degradê" 
-                      title="PACK" 
-                      subtitle="REFERÊNCIAS" 
-                      className="book-mini b4" 
-                    />
-                    <BookMockup 
-                      src="assets/covers/bonus-acabamento.webp" 
-                      alt="Mini Guia de Acabamento Profissional" 
-                      title="ACABAMENTO" 
-                      subtitle="PROFISSIONAL" 
-                      className="book-mini b5" 
+                <div className="kit-visual" aria-label="Mockup do kit completo">
+                  <div className="plan-mockup-wrap">
+                    <Image
+                      src="/image/mockup-planos/plano-completo.webp"
+                      alt="Mockup do Kit Completo Mapa do Degradê Sem Marca"
+                      width={600}
+                      height={800}
+                      sizes="(max-width: 768px) 90vw, 408px"
+                      className="plan-mockup-img"
+                      priority
+                      unoptimized
                     />
                   </div>
                 </div>
@@ -1326,8 +1507,6 @@ export default function SalesPage() {
                   <a 
                     className="cta cta-primary cursor-pointer" 
                     href={checkoutUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
                     onClick={handleCheckoutClick('completo')}
                   >
                     <svg viewBox="0 0 48 48" aria-hidden="true" className="w-6 h-6 stroke-current fill-none">
@@ -1345,7 +1524,16 @@ export default function SalesPage() {
 
         {/* TRUST SIGNALS & FOOTER */}
         <section className="section guarantee" id="garantia">
-          <div className="seal"><strong>7</strong><span>DIAS</span></div>
+          <div className="seal">
+            <Image
+              src="/image/garantia/garantia-7-dias.webp"
+              alt="Selo de garantia de 7 dias"
+              width={110}
+              height={110}
+              unoptimized
+              style={{ width: '110px', height: '110px', objectFit: 'contain', borderRadius: '50%' }}
+            />
+          </div>
           <div>
             <h2>GARANTIA INCONDICIONAL</h2>
             <p>Você tem 7 dias para testar sem risco. Se não gostar por qualquer motivo, é só pedir o reembolso e devolvemos 100% do seu dinheiro.</p>
@@ -1502,12 +1690,12 @@ export default function SalesPage() {
       {/* UPGRADE MODAL POPUP (BACKREDIRECT FOR PLANO BÁSICO) */}
       <AnimatePresence>
         {isUpgradeOpen && (
-          <div className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4 md:p-6 backdrop-blur-md overflow-y-auto">
+          <div className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4 md:p-6 overflow-y-auto">
             <motion.div 
-              initial={{ opacity: 0, scale: 0.95, y: 20 }}
+              initial={false}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              transition={{ duration: 0.3, ease: 'easeOut' }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.08, ease: 'linear' }}
               className="relative bg-[#0d0d0d] border border-[#d6a84c]/30 rounded-2xl max-w-4xl w-full shadow-2xl overflow-hidden my-auto"
             >
               {/* Close Button */}
@@ -1532,14 +1720,14 @@ export default function SalesPage() {
                   <figure className="upgrade-modal-visual">
                     <Image 
                       alt="Mockup do Kit Completo Mapa do Degradê Sem Marca com bônus inclusos" 
-                      src="/images/popup/mockup-upgrade-kit-completo.webp"
+                      src="/image/popup-upgrade-mockup/plano-completo.webp"
                       width={600}
                       height={400}
+                      priority
                       unoptimized
-                      referrerPolicy="no-referrer"
+                      sizes="(max-width: 768px) 90vw, 500px"
                       onError={(e) => {
-                        // Fallback if local asset is not uploaded yet
-                        (e.target as HTMLImageElement).src = "/assets/guia-capa.webp";
+                        (e.target as HTMLImageElement).src = "/image/mockup-planos/plano-completo.webp";
                       }}
                     />
                   </figure>
@@ -1569,8 +1757,6 @@ export default function SalesPage() {
                   <div className="upgrade-modal-actions">
                     <a 
                       href={checkoutUrlDesconto}
-                      target="_blank"
-                      rel="noopener noreferrer"
                       className="upgrade-modal-primary" 
                       data-checkout-type="kit_desconto_popup" 
                       data-checkout-label="Kit Completo com Desconto" 
@@ -1585,8 +1771,6 @@ export default function SalesPage() {
                           setTempCheckoutUrlBasico(checkoutUrlBasico);
                           setTempCheckoutUrlDesconto(checkoutUrlDesconto);
                           setIsEditingCheckout(true);
-                        } else {
-                          setIsUpgradeOpen(false);
                         }
                       }}
                     >
@@ -1594,8 +1778,6 @@ export default function SalesPage() {
                     </a>
                     <a 
                       href={checkoutUrlBasico}
-                      target="_blank"
-                      rel="noopener noreferrer"
                       className="upgrade-modal-secondary" 
                       data-checkout-type="plano_basico" 
                       data-checkout-label="Plano Básico" 
@@ -1610,8 +1792,6 @@ export default function SalesPage() {
                           setTempCheckoutUrlBasico(checkoutUrlBasico);
                           setTempCheckoutUrlDesconto(checkoutUrlDesconto);
                           setIsEditingCheckout(true);
-                        } else {
-                          setIsUpgradeOpen(false);
                         }
                       }}
                     >

@@ -12,12 +12,16 @@ export default (phase: string): NextConfig => {
     },
     // Allow access to remote image placeholder.
     images: {
+      formats: ['image/webp', 'image/avif'],
+      localPatterns: [
+        { pathname: '/image/**' },
+      ],
       remotePatterns: [
         {
           protocol: 'https',
           hostname: 'picsum.photos',
           port: '',
-          pathname: '/**', // This allows any path under the hostname
+          pathname: '/**',
         },
       ],
     },
